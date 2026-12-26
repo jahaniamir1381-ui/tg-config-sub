@@ -21,6 +21,7 @@ import os
 import re
 import socket
 import socketserver
+import ssl
 import threading
 import time
 import urllib.parse
@@ -224,10 +225,47 @@ def tcp_latency(host, port, timeout=3.0):
         return None
 
 
+def tls_latency(host, port, sni, timeout=4.0):
+    """TCP + TLS handshake با SNI مشخص (برای کانفیگ‌های tls/ws/grpc)."""
+    t0 = time.time()
+    try:
+        raw = socket.create_connection((host, port), timeout=timeout)
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        s = ctx.wrap_socket(raw, server_hostname=sni or host)
+        s.close()
+        return (time.time() - t0) * 1000
+    except Exception:
+        return None
+
+
+def link_test(link, host, port):
+    """اگه کانفیگ TLS باشه با handshake تست می‌شه، وگرنه TCP ساده."""
+    tls, sni = False, None
+    try:
+        if link.startswith("vmess://"):
+            d = json.loads(b64decode_loose(link[8:].split("#")[0]))
+            tls = d.get("tls") == "tls"
+            sni = d.get("sni") or d.get("host") or None
+        else:
+            q = urllib.parse.parse_qs(urllib.parse.urlsplit(link.split("#")[0]).query)
+            tls = q.get("security", [""])[0] in ("tls",)
+            sni = (q.get("sni", [None])[0] or q.get("host", [None])[0])
+    except Exception:
+        pass
+    if tls:
+        lat = tls_latency(host, port, sni)
+        if lat is not None:
+            return lat
+        return None  # TLS تست نشد → رد
+    return tcp_latency(host, port)
+
+
 def test_all(items, workers=50):
     results = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
-        futs = {ex.submit(tcp_latency, h, p): (link, h, p) for link, h, p in items}
+        futs = {ex.submit(link_test, link, h, p): (link, h, p) for link, h, p in items}
         for f in concurrent.futures.as_completed(futs):
             lat = f.result()
             if lat is not None:
@@ -235,6 +273,10 @@ def test_all(items, workers=50):
                 results.append((lat, link))
     results.sort()
     return results
+
+
+def proto_of(link):
+    return link.split("://", 1)[0].lower()
 
 
 # ---------------------------------------------------------------------------
@@ -261,13 +303,24 @@ def build(top_n):
         f.write(text + "\n")
     with open(os.path.join(OUT_DIR, "sub.b64"), "w", encoding="utf-8") as f:
         f.write(b64)
+
+    # خروجی جدا برای هر پروتکل (از کل کانفیگ‌های زنده، نه فقط ۵۰ تای برتر)
+    by_proto = {}
+    for _, link in alive:
+        by_proto.setdefault(proto_of(link), []).append(link)
+    for proto, links in by_proto.items():
+        with open(os.path.join(OUT_DIR, f"{proto}.txt"), "w", encoding="utf-8") as f:
+            f.write("\n".join(links) + "\n")
+
     with open(os.path.join(OUT_DIR, "meta.json"), "w", encoding="utf-8") as f:
         json.dump({
             "updated_at": datetime.now().isoformat(timespec="seconds"),
             "raw": len(raw), "unique": len(items), "alive": len(alive),
             "published": len(top),
+            "alive_by_protocol": {k: len(v) for k, v in by_proto.items()},
         }, f, ensure_ascii=False, indent=2)
-    log(f"💾 {len(top)} کانفیگ در output/sub.txt و output/sub.b64 ذخیره شد.")
+    log(f"💾 {len(top)} کانفیگ برتر در sub.txt/sub.b64 و "
+        f"{len(alive)} زنده در فایل‌های پروتکلی ({', '.join(sorted(by_proto))}).")
     return len(top)
 
 
