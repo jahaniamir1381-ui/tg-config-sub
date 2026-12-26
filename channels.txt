@@ -1,0 +1,5 @@
+# هر خط یک کانال عمومی تلگرام (بدون @). خطوط با # نادیده گرفته می‌شن.
+configv2rayng
+customv2ray
+v2ray_youtube
+ZibaNabz
