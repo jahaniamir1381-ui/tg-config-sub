@@ -1,13 +1,13 @@
 {
-  "updated_at": "2027-01-01T17:05:53",
-  "raw": 774,
+  "updated_at": "2027-01-01T17:42:20",
+  "raw": 775,
   "unique": 566,
-  "alive": 395,
+  "alive": 387,
   "published": 50,
   "alive_by_protocol": {
-    "vless": 261,
+    "ss": 106,
+    "vless": 257,
     "vmess": 13,
-    "ss": 110,
     "trojan": 11
   }
 }
