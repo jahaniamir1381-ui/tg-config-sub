@@ -3,8 +3,10 @@ azadnet
 configmahsa
 configv2rayng
 eliv2ray
+hamvex
 iguts9
 mohaka_programmer
+net_spoof
 raydikalx
 sorena_mobileee
 v2ray_youtube
